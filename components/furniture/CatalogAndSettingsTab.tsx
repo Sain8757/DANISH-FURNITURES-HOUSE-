@@ -2,7 +2,9 @@
 
 import React, { useRef, useState } from "react";
 import {
+  Check,
   Download,
+  Edit3,
   Package,
   Plus,
   RotateCcw,
@@ -11,10 +13,79 @@ import {
   Store,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { DEFAULT_SAMAN_LIST, UNIT_OPTIONS } from "@/lib/furniture/defaults";
+import { transliterateWordToHindi } from "@/lib/furniture/hindiTransliterate";
 import { createId } from "@/lib/furniture/store";
 import type { Bill, CatalogItem, ShopSettings } from "@/lib/furniture/types";
+
+interface HindiInputProps {
+  value: string;
+  onChange: (val: string) => void;
+  placeholder?: string;
+  className?: string;
+}
+
+function HindiInput({
+  value,
+  onChange,
+  placeholder = "Hindi / Label (English me likhein, Space dabate hi Hindi hoga)",
+  className = "",
+}: HindiInputProps) {
+  const [hindiMode, setHindiMode] = useState(true);
+
+  const convertLastWord = async (text: string, trailingSpace: boolean) => {
+    const trimmed = text.trimEnd();
+    const parts = trimmed.split(/\s+/);
+    const last = parts[parts.length - 1] || "";
+    if (!last || !/^[a-zA-Z]+$/.test(last)) return;
+    const converted = await transliterateWordToHindi(last);
+    if (converted !== last) {
+      parts[parts.length - 1] = converted;
+      onChange(parts.join(" ") + (trailingSpace ? " " : ""));
+    }
+  };
+
+  const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = e.target.value;
+    onChange(next);
+    if (hindiMode && next.endsWith(" ")) {
+      await convertLastWord(next, true);
+    }
+  };
+
+  const handleBlur = async () => {
+    if (hindiMode && value.trim()) {
+      await convertLastWord(value, false);
+    }
+  };
+
+  return (
+    <div className={`relative flex items-center ${className}`}>
+      <input
+        type="text"
+        value={value}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        placeholder={placeholder}
+        className="w-full rounded-xl border border-stone-700 bg-[#120f0c] py-2 pl-3 pr-14 text-xs text-white outline-none focus:border-amber-400"
+      />
+      <button
+        type="button"
+        onClick={() => setHindiMode((v) => !v)}
+        title="Hindi Typing On/Off"
+        className={`absolute right-1.5 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+          hindiMode
+            ? "bg-amber-500 text-stone-950"
+            : "bg-stone-800 text-stone-400"
+        }`}
+      >
+        {hindiMode ? "अ HI" : "EN"}
+      </button>
+    </div>
+  );
+}
 
 interface CatalogAndSettingsTabProps {
   mode: "catalog" | "settings";
@@ -51,7 +122,45 @@ export function CatalogAndSettingsTab({
   const [newUnit, setNewUnit] = useState("Pc");
   const [newPrice, setNewPrice] = useState("");
   const [newDetails, setNewDetails] = useState("");
+
+  // Edit existing item state
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editHindi, setEditHindi] = useState("");
+  const [editDetails, setEditDetails] = useState("");
+  const [editUnit, setEditUnit] = useState("Pc");
+  const [editPrice, setEditPrice] = useState("");
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const startEditItem = (item: CatalogItem) => {
+    setEditingItemId(item.id);
+    setEditName(item.name);
+    setEditHindi(item.hindiLabel);
+    setEditDetails(item.defaultDetails || "");
+    setEditUnit(item.unit);
+    setEditPrice(String(item.defaultPrice));
+  };
+
+  const saveEditItem = (id: string) => {
+    const cleanName = editName.trim().toUpperCase();
+    if (!cleanName) return;
+    onUpdateCatalog(
+      catalog.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              name: cleanName,
+              hindiLabel: editHindi.trim() || cleanName,
+              defaultDetails: editDetails.trim(),
+              unit: editUnit,
+              defaultPrice: Math.max(0, Number.parseFloat(editPrice) || 0),
+            }
+          : c
+      )
+    );
+    setEditingItemId(null);
+  };
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,7 +237,9 @@ export function CatalogAndSettingsTab({
               Saman List Master ({catalog.length} Items)
             </h2>
             <p className="text-xs text-stone-400">
-              Yahan se kisi bhi saman ka default rate, unit (Pc/Litre/Kg), ya details update karein
+              Hindi/Label me English likhkar Space dabayein to Hindi ban jayega •
+              Edit (✏️) se kisi bhi item ka naam, Hindi label, details ya rate
+              badlein
             </p>
           </div>
           <button
@@ -162,12 +273,10 @@ export function CatalogAndSettingsTab({
             className="rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
             required
           />
-          <input
-            type="text"
-            placeholder="Hindi / Label"
+          <HindiInput
             value={newHindi}
-            onChange={(e) => setNewHindi(e.target.value)}
-            className="rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+            onChange={setNewHindi}
+            placeholder="Hindi / Label (e.g. palang + Space)"
           />
           <input
             type="text"
@@ -205,78 +314,164 @@ export function CatalogAndSettingsTab({
 
         {/* Catalog List */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {catalog.map((item, idx) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between gap-3 rounded-2xl border border-stone-800 bg-[#1a1612] p-3.5"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300">
-                    #{idx + 1}
-                  </span>
-                  <p className="truncate text-sm font-extrabold text-white">
-                    {item.name}
+          {catalog.map((item, idx) => {
+            const isEditing = editingItemId === item.id;
+            if (isEditing) {
+              return (
+                <div
+                  key={item.id}
+                  className="space-y-2.5 rounded-2xl border border-amber-400 bg-[#1f1913] p-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-300">
+                      Editing #{idx + 1}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => saveEditItem(item.id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-xs font-extrabold text-stone-950 hover:bg-emerald-400"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingItemId(null)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-stone-800 px-2.5 py-1 text-xs font-semibold text-stone-300 hover:bg-stone-700"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      placeholder="Item Name"
+                      className="rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-xs font-bold text-white outline-none focus:border-amber-400"
+                    />
+                    <HindiInput
+                      value={editHindi}
+                      onChange={setEditHindi}
+                      placeholder="Hindi / Label"
+                    />
+                    <input
+                      type="text"
+                      value={editDetails}
+                      onChange={(e) => setEditDetails(e.target.value)}
+                      placeholder="Details"
+                      className="rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    />
+                    <div className="flex gap-2">
+                      <select
+                        value={editUnit}
+                        onChange={(e) => setEditUnit(e.target.value)}
+                        className="rounded-xl border border-stone-700 bg-[#120f0c] px-2.5 py-2 text-xs text-white outline-none focus:border-amber-400"
+                      >
+                        {UNIT_OPTIONS.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={0}
+                        value={editPrice}
+                        onChange={(e) => setEditPrice(e.target.value)}
+                        placeholder="Rate ₹"
+                        className="w-full rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-right text-xs font-bold text-[#f0cf85] outline-none focus:border-amber-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-stone-800 bg-[#1a1612] p-3.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                      #{idx + 1}
+                    </span>
+                    <p className="truncate text-sm font-extrabold text-white">
+                      {item.name}
+                    </p>
+                  </div>
+                  <p className="mt-0.5 text-xs text-stone-400">
+                    {item.hindiLabel} • {item.defaultDetails || "Standard"}
                   </p>
                 </div>
-                <p className="mt-0.5 text-xs text-stone-400">
-                  {item.hindiLabel} • {item.defaultDetails || "Standard"}
-                </p>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <select
-                  value={item.unit}
-                  onChange={(e) =>
-                    onUpdateCatalog(
-                      catalog.map((c) =>
-                        c.id === item.id ? { ...c, unit: e.target.value } : c
-                      )
-                    )
-                  }
-                  className="rounded-lg border border-stone-700 bg-[#120f0c] px-2 py-1 text-xs text-stone-200 outline-none focus:border-amber-400"
-                >
-                  {UNIT_OPTIONS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-                <div className="text-right">
-                  <span className="block text-[10px] text-stone-500">
-                    Default Rate
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={item.defaultPrice}
-                    onChange={(e) => {
-                      const val = Math.max(
-                        0,
-                        Number.parseFloat(e.target.value) || 0
-                      );
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={item.unit}
+                    onChange={(e) =>
                       onUpdateCatalog(
                         catalog.map((c) =>
-                          c.id === item.id ? { ...c, defaultPrice: val } : c
+                          c.id === item.id ? { ...c, unit: e.target.value } : c
                         )
-                      );
-                    }}
-                    className="w-24 rounded-lg border border-stone-700 bg-[#120f0c] px-2 py-1 text-right text-xs font-bold text-[#f0cf85] outline-none focus:border-amber-400"
-                  />
+                      )
+                    }
+                    className="rounded-lg border border-stone-700 bg-[#120f0c] px-2 py-1 text-xs text-stone-200 outline-none focus:border-amber-400"
+                  >
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="text-right">
+                    <span className="block text-[10px] text-stone-500">
+                      Default Rate
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={item.defaultPrice}
+                      onChange={(e) => {
+                        const val = Math.max(
+                          0,
+                          Number.parseFloat(e.target.value) || 0
+                        );
+                        onUpdateCatalog(
+                          catalog.map((c) =>
+                            c.id === item.id ? { ...c, defaultPrice: val } : c
+                          )
+                        );
+                      }}
+                      className="w-20 rounded-lg border border-stone-700 bg-[#120f0c] px-2 py-1 text-right text-xs font-bold text-[#f0cf85] outline-none focus:border-amber-400 sm:w-24"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startEditItem(item)}
+                    className="rounded-lg p-2 text-amber-300 hover:bg-amber-500/15"
+                    title="Edit Item Name & Hindi Label"
+                  >
+                    <Edit3 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateCatalog(catalog.filter((c) => c.id !== item.id))
+                    }
+                    className="rounded-lg p-2 text-stone-500 hover:bg-red-500/10 hover:text-red-400"
+                    aria-label="Delete item"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateCatalog(catalog.filter((c) => c.id !== item.id))
-                  }
-                  className="rounded-lg p-2 text-stone-500 hover:bg-red-500/10 hover:text-red-400"
-                  aria-label="Delete item"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );
@@ -292,7 +487,7 @@ export function CatalogAndSettingsTab({
       >
         <h2 className="flex items-center gap-2 text-base font-bold text-[#f0cf85]">
           <Store className="h-5 w-5" />
-          Shop Details & Social Links (PDF Header/Footer)
+          Shop Details &amp; Social Links (PDF Header/Footer)
         </h2>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -442,7 +637,7 @@ export function CatalogAndSettingsTab({
 
         <div>
           <label className="mb-1 block text-xs text-stone-400">
-            Bill Terms & Conditions
+            Bill Terms &amp; Conditions
           </label>
           <textarea
             rows={3}
@@ -475,7 +670,7 @@ export function CatalogAndSettingsTab({
         <div className="rounded-2xl border border-amber-500/25 bg-[#1a1612] p-5">
           <h3 className="flex items-center gap-2 text-base font-bold text-[#f0cf85]">
             <Smartphone className="h-5 w-5" />
-            Android App & APK Setup
+            Android App &amp; APK Setup
           </h3>
           <p className="mt-2 text-xs leading-relaxed text-stone-300">
             Yeh billing system <strong>100% offline</strong> kaam karta hai.
@@ -520,7 +715,7 @@ export function CatalogAndSettingsTab({
         {/* Data Backup & Restore */}
         <div className="rounded-2xl border border-stone-800 bg-[#1a1612] p-5">
           <h3 className="text-sm font-bold text-[#f0cf85]">
-            Data Backup & Restore ({bills.length} Bills)
+            Data Backup &amp; Restore ({bills.length} Bills)
           </h3>
           <p className="mt-1 text-xs text-stone-400">
             Apne sabhi bills aur khata ka backup JSON file me save karein.
