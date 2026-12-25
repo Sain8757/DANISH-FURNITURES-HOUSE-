@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Danish Furniture House</string>
+    <string name="title_activity_main">Danish Furniture House</string>
+    <string name="package_name">com.danishfurniturehouse.billing</string>
+    <string name="custom_url_scheme">com.danishfurniturehouse.billing</string>
+</resources>
