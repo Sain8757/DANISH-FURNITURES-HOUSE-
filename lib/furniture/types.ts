@@ -2,6 +2,8 @@ export type PaymentMode = "CASH" | "UPI" | "CARD" | "BANK" | "UDHAAR";
 
 export type PaymentStatus = "PAID" | "PARTIAL" | "UNPAID";
 
+export type DeliveryStatus = "DELIVERED" | "PENDING";
+
 export interface ShopSettings {
   shopName: string;
   proprietor: string;
@@ -10,6 +12,8 @@ export interface ShopSettings {
   altPhone: string;
   gstin: string;
   upiId: string;
+  instagramId: string;
+  facebookId: string;
   invoicePrefix: string;
   defaultGstPercent: number;
   terms: string;
@@ -34,6 +38,7 @@ export interface BillItem {
   qty: number;
   unit: string;
   rate: number;
+  discount: number;
   amount: number;
 }
 
@@ -63,6 +68,7 @@ export interface Bill {
   balanceDue: number;
   paymentMode: PaymentMode;
   paymentStatus: PaymentStatus;
+  deliveryStatus?: DeliveryStatus;
   warrantyNote: string;
   notes: string;
   payments: PaymentEntry[];

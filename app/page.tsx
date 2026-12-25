@@ -46,6 +46,7 @@ export default function DanishFurnitureBillingPage() {
   const [catalog, setCatalog] = useState<CatalogItem[]>(DEFAULT_SAMAN_LIST);
   const [bills, setBills] = useState<Bill[]>([]);
   const [previewBill, setPreviewBill] = useState<Bill | null>(null);
+  const [editingBill, setEditingBill] = useState<Bill | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
 
@@ -70,11 +71,41 @@ export default function DanishFurnitureBillingPage() {
     setInstallPrompt(null);
   };
 
-  const handleSaveBill = (bill: Bill) => {
-    const next = [bill, ...bills];
+  const handleSaveBill = (bill: Bill, isEdit: boolean) => {
+    const next = isEdit
+      ? bills.map((b) => (b.id === bill.id ? bill : b))
+      : [bill, ...bills];
     setBills(next);
     saveBills(next);
+    setEditingBill(null);
     setPreviewBill(bill);
+  };
+
+  const handleAddCatalogItem = (item: CatalogItem) => {
+    const next = [...catalog, item];
+    setCatalog(next);
+    saveCatalog(next);
+  };
+
+  const handleEditBill = (bill: Bill) => {
+    setEditingBill(bill);
+    setActiveTab("new");
+  };
+
+  const handleToggleDelivery = (billId: string) => {
+    const next = bills.map((b) =>
+      b.id === billId
+        ? {
+            ...b,
+            deliveryStatus:
+              b.deliveryStatus === "PENDING"
+                ? ("DELIVERED" as const)
+                : ("PENDING" as const),
+          }
+        : b
+    );
+    setBills(next);
+    saveBills(next);
   };
 
   const handleDeleteBill = (id: string) => {
@@ -282,7 +313,10 @@ export default function DanishFurnitureBillingPage() {
             catalog={catalog}
             bills={bills}
             settings={settings}
+            editingBill={editingBill}
+            onCancelEdit={() => setEditingBill(null)}
             onSaveBill={handleSaveBill}
+            onAddCatalogItem={handleAddCatalogItem}
           />
         )}
 
@@ -292,6 +326,8 @@ export default function DanishFurnitureBillingPage() {
             bills={bills}
             settings={settings}
             onViewBill={(bill) => setPreviewBill(bill)}
+            onEditBill={handleEditBill}
+            onToggleDelivery={handleToggleDelivery}
             onDeleteBill={handleDeleteBill}
             onCollectPayment={handleCollectPayment}
           />

@@ -1,20 +1,29 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Minus,
   Plus,
   Receipt,
   Search,
   Trash2,
   UserPlus,
+  X,
 } from "lucide-react";
-import { createId, formatINR, generateNextInvoiceNumber } from "@/lib/furniture/store";
+import { UNIT_OPTIONS } from "@/lib/furniture/defaults";
+import {
+  createId,
+  formatINR,
+  generateNextInvoiceNumber,
+} from "@/lib/furniture/store";
 import type {
   Bill,
   BillItem,
   CatalogItem,
+  DeliveryStatus,
   PaymentMode,
   PaymentStatus,
   ShopSettings,
@@ -24,14 +33,20 @@ interface NewBillTabProps {
   catalog: CatalogItem[];
   bills: Bill[];
   settings: ShopSettings;
-  onSaveBill: (bill: Bill) => void;
+  editingBill: Bill | null;
+  onCancelEdit: () => void;
+  onSaveBill: (bill: Bill, isEdit: boolean) => void;
+  onAddCatalogItem: (item: CatalogItem) => void;
 }
 
 export function NewBillTab({
   catalog,
   bills,
   settings,
+  editingBill,
+  onCancelEdit,
   onSaveBill,
+  onAddCatalogItem,
 }: NewBillTabProps) {
   const [customerName, setCustomerName] = useState("");
   const [customerMobile, setCustomerMobile] = useState("");
@@ -40,14 +55,19 @@ export function NewBillTab({
     new Date().toISOString().slice(0, 10)
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [cart, setCart] = useState<BillItem[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [showAllGrid, setShowAllGrid] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const [cart, setCart] = useState<BillItem[]>([]);
   const [discount, setDiscount] = useState<string>("0");
   const [gstPercent, setGstPercent] = useState<number>(
     settings.defaultGstPercent || 0
   );
   const [transportCharge, setTransportCharge] = useState<string>("0");
   const [paymentMode, setPaymentMode] = useState<PaymentMode>("CASH");
+  const [deliveryStatus, setDeliveryStatus] =
+    useState<DeliveryStatus>("DELIVERED");
   const [paidInput, setPaidInput] = useState<string>("");
   const [paidTouched, setPaidTouched] = useState(false);
   const [warrantyNote, setWarrantyNote] = useState("");
@@ -57,7 +77,46 @@ export function NewBillTab({
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
+  const [customUnit, setCustomUnit] = useState("Pc");
   const [customDetails, setCustomDetails] = useState("");
+
+  // Populate form when editing an existing bill
+  useEffect(() => {
+    if (!editingBill) return;
+    setCustomerName(editingBill.customerName);
+    setCustomerMobile(editingBill.customerMobile);
+    setCustomerAddress(editingBill.customerAddress);
+    setBillDate(editingBill.date.slice(0, 10));
+    setCart(
+      editingBill.items.map((it) => ({
+        ...it,
+        discount: it.discount ?? 0,
+      }))
+    );
+    setDiscount(String(editingBill.discount || 0));
+    setGstPercent(editingBill.gstPercent || 0);
+    setTransportCharge(String(editingBill.transportCharge || 0));
+    setPaymentMode(editingBill.paymentMode);
+    setDeliveryStatus(editingBill.deliveryStatus ?? "DELIVERED");
+    setPaidTouched(true);
+    setPaidInput(String(editingBill.paidAmount));
+    setWarrantyNote(editingBill.warrantyNote || "");
+    setNotes(editingBill.notes || "");
+  }, [editingBill]);
+
+  // Close search dropdown on outside click
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
 
   const pastCustomers = useMemo(() => {
     const map = new Map<
@@ -115,9 +174,14 @@ export function NewBillTab({
     setCart((prev) => {
       const existing = prev.find((c) => c.catalogId === item.id);
       if (existing) {
+        const nextQty = existing.qty + 1;
         return prev.map((c) =>
           c.catalogId === item.id
-            ? { ...c, qty: c.qty + 1, amount: (c.qty + 1) * c.rate }
+            ? {
+                ...c,
+                qty: nextQty,
+                amount: Math.max(0, nextQty * c.rate - c.discount),
+              }
             : c
         );
       }
@@ -131,50 +195,87 @@ export function NewBillTab({
           qty: 1,
           unit: item.unit,
           rate: item.defaultPrice,
+          discount: 0,
           amount: item.defaultPrice,
         },
       ];
     });
+    setSearchQuery("");
+    setSearchOpen(false);
   };
 
   const addCustomItem = () => {
     const name = customName.trim().toUpperCase();
     if (!name) return;
     const rate = Math.max(0, Number.parseFloat(customPrice) || 0);
+    const details = customDetails.trim();
+
+    // Permanently save custom item to Saman List if not already present
+    let catalogId = catalog.find(
+      (c) => c.name.toUpperCase() === name
+    )?.id;
+
+    if (!catalogId) {
+      const newCatalogItem: CatalogItem = {
+        id: createId("item"),
+        sno: catalog.length + 1,
+        name,
+        hindiLabel: name,
+        category: "Furniture",
+        defaultPrice: rate,
+        unit: customUnit,
+        defaultDetails: details,
+      };
+      onAddCatalogItem(newCatalogItem);
+      catalogId = newCatalogItem.id;
+    }
+
     setCart((prev) => [
       ...prev,
       {
         id: createId("bi"),
+        catalogId,
         name,
-        details: customDetails.trim(),
+        details,
         qty: 1,
-        unit: "Pc",
+        unit: customUnit,
         rate,
+        discount: 0,
         amount: rate,
       },
     ]);
+
     setCustomName("");
     setCustomPrice("");
+    setCustomUnit("Pc");
     setCustomDetails("");
     setShowCustomForm(false);
   };
 
   const updateCartItem = (
     id: string,
-    patch: Partial<Pick<BillItem, "qty" | "rate" | "details" | "name">>
+    patch: Partial<
+      Pick<BillItem, "qty" | "rate" | "discount" | "unit" | "details" | "name">
+    >
   ) => {
     setCart((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
-        const nextQty = patch.qty !== undefined ? Math.max(1, patch.qty) : item.qty;
+        const nextQty =
+          patch.qty !== undefined ? Math.max(1, patch.qty) : item.qty;
         const nextRate =
           patch.rate !== undefined ? Math.max(0, patch.rate) : item.rate;
+        const nextDisc =
+          patch.discount !== undefined
+            ? Math.max(0, patch.discount)
+            : item.discount;
         return {
           ...item,
           ...patch,
           qty: nextQty,
           rate: nextRate,
-          amount: nextQty * nextRate,
+          discount: nextDisc,
+          amount: Math.max(0, nextQty * nextRate - nextDisc),
         };
       })
     );
@@ -184,10 +285,57 @@ export function NewBillTab({
     setCart((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const resetForm = () => {
+    setCustomerName("");
+    setCustomerMobile("");
+    setCustomerAddress("");
+    setCart([]);
+    setDiscount("0");
+    setTransportCharge("0");
+    setDeliveryStatus("DELIVERED");
+    setPaidInput("");
+    setPaidTouched(false);
+    setWarrantyNote("");
+    setNotes("");
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) {
       alert("Kripya kam se kam ek saman list me add karein.");
+      return;
+    }
+
+    const paymentStatus: PaymentStatus =
+      balanceDue === 0 ? "PAID" : effectivePaid > 0 ? "PARTIAL" : "UNPAID";
+
+    const now = new Date().toISOString();
+
+    if (editingBill) {
+      const updatedBill: Bill = {
+        ...editingBill,
+        date: billDate || editingBill.date,
+        customerName: customerName.trim() || "Walk-in Customer",
+        customerMobile: customerMobile.trim(),
+        customerAddress: customerAddress.trim(),
+        items: cart,
+        subtotal,
+        discount: discountVal,
+        gstPercent,
+        gstAmount,
+        transportCharge: transportVal,
+        grandTotal,
+        paidAmount: effectivePaid,
+        balanceDue,
+        paymentMode,
+        paymentStatus,
+        deliveryStatus,
+        warrantyNote: warrantyNote.trim(),
+        notes: notes.trim(),
+        updatedAt: now,
+      };
+      onSaveBill(updatedBill, true);
+      resetForm();
       return;
     }
 
@@ -196,10 +344,6 @@ export function NewBillTab({
       settings.invoicePrefix || "DFH"
     );
 
-    const paymentStatus: PaymentStatus =
-      balanceDue === 0 ? "PAID" : effectivePaid > 0 ? "PARTIAL" : "UNPAID";
-
-    const now = new Date().toISOString();
     const newBill: Bill = {
       id: createId("bill"),
       invoiceNumber,
@@ -218,6 +362,7 @@ export function NewBillTab({
       balanceDue,
       paymentMode,
       paymentStatus,
+      deliveryStatus,
       warrantyNote: warrantyNote.trim(),
       notes: notes.trim(),
       payments:
@@ -236,24 +381,33 @@ export function NewBillTab({
       updatedAt: now,
     };
 
-    onSaveBill(newBill);
-
-    // Reset form for next customer
-    setCustomerName("");
-    setCustomerMobile("");
-    setCustomerAddress("");
-    setCart([]);
-    setDiscount("0");
-    setTransportCharge("0");
-    setPaidInput("");
-    setPaidTouched(false);
-    setWarrantyNote("");
-    setNotes("");
+    onSaveBill(newBill, false);
+    resetForm();
   };
 
   return (
     <form onSubmit={handleSave} className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* LEFT: Customer + Saman Quick-Pick */}
+      {/* Editing Banner */}
+      {editingBill && (
+        <div className="flex items-center justify-between rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-xs lg:col-span-12">
+          <span className="font-bold text-amber-200">
+            Editing Bill: {editingBill.invoiceNumber} ({editingBill.customerName})
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onCancelEdit();
+              resetForm();
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-stone-800 px-2.5 py-1 font-semibold text-stone-200 hover:bg-stone-700"
+          >
+            <X className="h-3.5 w-3.5" />
+            Cancel Edit
+          </button>
+        </div>
+      )}
+
+      {/* LEFT: Customer + Search Saman */}
       <div className="space-y-5 lg:col-span-7">
         {/* Customer Info Card */}
         <section className="rounded-2xl border border-amber-500/20 bg-[#1a1612] p-4 shadow-lg">
@@ -324,129 +478,242 @@ export function NewBillTab({
             </div>
           </div>
 
-          <div className="mt-3">
-            <label className="mb-1 block text-xs text-stone-400">
-              Village / Address
-            </label>
-            <input
-              type="text"
-              value={customerAddress}
-              onChange={(e) => setCustomerAddress(e.target.value)}
-              placeholder="e.g. Chhatapur, Supaul"
-              className="w-full rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-sm text-white placeholder-stone-500 outline-none focus:border-amber-400"
-            />
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs text-stone-400">
+                Village / Address
+              </label>
+              <input
+                type="text"
+                value={customerAddress}
+                onChange={(e) => setCustomerAddress(e.target.value)}
+                placeholder="e.g. Chhatapur, Supaul"
+                className="w-full rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-sm text-white placeholder-stone-500 outline-none focus:border-amber-400"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-stone-400">
+                Delivery Status
+              </label>
+              <select
+                value={deliveryStatus}
+                onChange={(e) =>
+                  setDeliveryStatus(e.target.value as DeliveryStatus)
+                }
+                className="w-full rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+              >
+                <option value="DELIVERED">Delivered</option>
+                <option value="PENDING">Pending Delivery</option>
+              </select>
+            </div>
           </div>
         </section>
 
-        {/* Saman List Quick-Select Grid */}
+        {/* Search Saman (Collapsed by default, opens dropdown on search/focus) */}
         <section className="rounded-2xl border border-amber-500/20 bg-[#1a1612] p-4 shadow-lg">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold uppercase tracking-wider text-[#f0cf85]">
-                Saman List (Tap to Add)
+                Search & Add Saman
               </h2>
               <p className="text-[11px] text-stone-400">
-                Sabhi 12 items ready — tap karein aur bill me jodein
+                Search box me likhein ya click karein — list dropdown me aayegi
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCustomForm((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Custom Saman
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAllGrid((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-stone-700 bg-[#120f0c] px-2.5 py-1.5 text-xs font-semibold text-stone-300 hover:border-amber-400"
+              >
+                {showAllGrid ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    Hide List
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    All ({catalog.length})
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCustomForm((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Custom Saman
+              </button>
+            </div>
           </div>
 
           {showCustomForm && (
-            <div className="mb-3 grid grid-cols-1 gap-2 rounded-xl border border-amber-500/30 bg-[#120f0c] p-3 sm:grid-cols-4">
-              <input
-                type="text"
-                placeholder="Saman Name"
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                className="rounded-lg border border-stone-700 bg-[#1a1612] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
-              />
-              <input
-                type="text"
-                placeholder="Details (optional)"
-                value={customDetails}
-                onChange={(e) => setCustomDetails(e.target.value)}
-                className="rounded-lg border border-stone-700 bg-[#1a1612] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
-              />
-              <input
-                type="number"
-                placeholder="Rate (₹)"
-                value={customPrice}
-                onChange={(e) => setCustomPrice(e.target.value)}
-                className="rounded-lg border border-stone-700 bg-[#1a1612] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
-              />
-              <button
-                type="button"
-                onClick={addCustomItem}
-                className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-stone-950 hover:bg-amber-400"
-              >
-                Add Item
-              </button>
+            <div className="mb-3 space-y-2 rounded-xl border border-amber-500/30 bg-[#120f0c] p-3">
+              <p className="text-[11px] font-semibold text-amber-300">
+                Custom saman aapki Saman List me permanently save ho jayega:
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+                <input
+                  type="text"
+                  placeholder="Saman Name *"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  className="rounded-lg border border-stone-700 bg-[#1a1612] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                />
+                <input
+                  type="text"
+                  placeholder="Details (optional)"
+                  value={customDetails}
+                  onChange={(e) => setCustomDetails(e.target.value)}
+                  className="rounded-lg border border-stone-700 bg-[#1a1612] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                />
+                <select
+                  value={customUnit}
+                  onChange={(e) => setCustomUnit(e.target.value)}
+                  className="rounded-lg border border-stone-700 bg-[#1a1612] px-2 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                >
+                  {UNIT_OPTIONS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  placeholder="Rate (₹)"
+                  value={customPrice}
+                  onChange={(e) => setCustomPrice(e.target.value)}
+                  className="rounded-lg border border-stone-700 bg-[#1a1612] px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  onClick={addCustomItem}
+                  className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-extrabold text-stone-950 hover:bg-amber-400"
+                >
+                  Save & Add
+                </button>
+              </div>
             </div>
           )}
 
-          <div className="relative mb-3">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
+          {/* Search Input + Dropdown */}
+          <div ref={searchContainerRef} className="relative">
+            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-stone-400" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search saman (Palang, Kurshi, Sofa, Fridge, Almirah...)"
-              className="w-full rounded-xl border border-stone-700 bg-[#120f0c] py-2 pl-9 pr-3 text-sm text-white placeholder-stone-500 outline-none focus:border-amber-400"
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="Saman search karein (Palang, Kurshi, Table, Sofa, Fridge, Almirah...)"
+              className="w-full rounded-xl border border-stone-700 bg-[#120f0c] py-2.5 pl-9 pr-9 text-sm text-white placeholder-stone-500 outline-none focus:border-amber-400"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-3 top-2.5 text-stone-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+
+            {searchOpen && (
+              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-amber-500/30 bg-[#120f0c] shadow-2xl">
+                {filteredCatalog.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-stone-400">
+                    Koi item nahi mila — &ldquo;Custom Saman&rdquo; se add karein.
+                  </div>
+                ) : (
+                  filteredCatalog.map((item) => {
+                    const inCart = cart.find((c) => c.catalogId === item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => addCatalogItem(item)}
+                        className="flex w-full items-center justify-between gap-3 border-b border-stone-800/80 px-3.5 py-2.5 text-left transition last:border-b-0 hover:bg-[#241e18]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-bold text-stone-400">
+                              #{item.sno}
+                            </span>
+                            <span className="text-xs font-extrabold text-white sm:text-sm">
+                              {item.name}
+                            </span>
+                            <span className="text-[11px] text-stone-400">
+                              {item.hindiLabel}
+                            </span>
+                            {inCart && (
+                              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold text-stone-950">
+                                x{inCart.qty}
+                              </span>
+                            )}
+                          </div>
+                          {item.defaultDetails && (
+                            <p className="mt-0.5 truncate text-[11px] text-stone-500">
+                              {item.defaultDetails}
+                            </p>
+                          )}
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <span className="text-xs font-bold text-[#f0cf85]">
+                            {formatINR(item.defaultPrice)}
+                          </span>
+                          <span className="block text-[10px] text-stone-500">
+                            /{item.unit}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {filteredCatalog.map((item) => {
-              const inCart = cart.find((c) => c.catalogId === item.id);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => addCatalogItem(item)}
-                  className={`group relative flex flex-col justify-between rounded-xl border p-3 text-left transition active:scale-[0.98] ${
-                    inCart
-                      ? "border-amber-400 bg-amber-500/15"
-                      : "border-stone-700/80 bg-[#120f0c] hover:border-amber-500/50 hover:bg-[#241e18]"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-1">
-                    <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-bold text-stone-400">
-                      #{item.sno}
-                    </span>
-                    {inCart && (
-                      <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold text-stone-950">
-                        x{inCart.qty}
+          {/* Optional Expandable Grid */}
+          {showAllGrid && (
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {catalog.map((item) => {
+                const inCart = cart.find((c) => c.catalogId === item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => addCatalogItem(item)}
+                    className={`flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
+                      inCart
+                        ? "border-amber-400 bg-amber-500/15"
+                        : "border-stone-700/80 bg-[#120f0c] hover:border-amber-500/50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-stone-400">
+                        #{item.sno}
                       </span>
-                    )}
-                  </div>
-                  <div className="mt-2">
-                    <p className="text-xs font-extrabold tracking-wide text-white sm:text-sm">
+                      {inCart && (
+                        <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold text-stone-950">
+                          x{inCart.qty}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs font-extrabold text-white">
                       {item.name}
                     </p>
-                    <p className="text-[11px] text-stone-400">
-                      {item.hindiLabel}
+                    <p className="text-[11px] font-bold text-[#f0cf85]">
+                      {formatINR(item.defaultPrice)}/{item.unit}
                     </p>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#f0cf85]">
-                      {formatINR(item.defaultPrice)}
-                    </span>
-                    <span className="text-[10px] text-stone-500">
-                      /{item.unit}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
 
@@ -475,11 +742,11 @@ export function NewBillTab({
                 Abhi koi saman add nahi hai
               </p>
               <p className="mt-1 text-xs text-stone-500">
-                Left side se kisi bhi saman par tap karein
+                Search box me saman ka naam likhkar add karein
               </p>
             </div>
           ) : (
-            <div className="max-h-[360px] space-y-2.5 overflow-y-auto pr-1">
+            <div className="max-h-[400px] space-y-2.5 overflow-y-auto pr-1">
               {cart.map((item, idx) => (
                 <div
                   key={item.id}
@@ -510,8 +777,9 @@ export function NewBillTab({
                     </button>
                   </div>
 
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1 rounded-lg border border-stone-700 bg-[#1a1612] p-0.5">
+                  {/* Qty, Unit (Pc/Litre/Kg/etc.), Rate, Per-Item Discount */}
+                  <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="flex items-center justify-between rounded-lg border border-stone-700 bg-[#1a1612] p-0.5">
                       <button
                         type="button"
                         onClick={() =>
@@ -519,7 +787,7 @@ export function NewBillTab({
                         }
                         className="rounded p-1 text-stone-300 hover:bg-stone-800"
                       >
-                        <Minus className="h-3.5 w-3.5" />
+                        <Minus className="h-3 w-3" />
                       </button>
                       <input
                         type="number"
@@ -530,7 +798,7 @@ export function NewBillTab({
                             qty: Number.parseInt(e.target.value, 10) || 1,
                           })
                         }
-                        className="w-10 bg-transparent text-center text-xs font-bold text-white outline-none"
+                        className="w-9 bg-transparent text-center text-xs font-bold text-white outline-none"
                       />
                       <button
                         type="button"
@@ -539,12 +807,25 @@ export function NewBillTab({
                         }
                         className="rounded p-1 text-stone-300 hover:bg-stone-800"
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        <Plus className="h-3 w-3" />
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] text-stone-400">Rate ₹</span>
+                    <select
+                      value={item.unit}
+                      onChange={(e) =>
+                        updateCartItem(item.id, { unit: e.target.value })
+                      }
+                      className="rounded-lg border border-stone-700 bg-[#1a1612] px-2 py-1 text-xs font-semibold text-white outline-none focus:border-amber-400"
+                    >
+                      {UNIT_OPTIONS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div>
                       <input
                         type="number"
                         min={0}
@@ -554,24 +835,48 @@ export function NewBillTab({
                             rate: Number.parseFloat(e.target.value) || 0,
                           })
                         }
-                        className="w-24 rounded-lg border border-stone-700 bg-[#1a1612] px-2 py-1 text-right text-xs font-bold text-white outline-none focus:border-amber-400"
+                        placeholder="Rate ₹"
+                        title="Rate per unit (₹)"
+                        className="w-full rounded-lg border border-stone-700 bg-[#1a1612] px-2 py-1 text-right text-xs font-bold text-white outline-none focus:border-amber-400"
                       />
                     </div>
 
-                    <div className="text-right text-xs font-extrabold text-[#f0cf85]">
-                      {formatINR(item.amount)}
+                    <div>
+                      <input
+                        type="number"
+                        min={0}
+                        value={item.discount || ""}
+                        onChange={(e) =>
+                          updateCartItem(item.id, {
+                            discount: Number.parseFloat(e.target.value) || 0,
+                          })
+                        }
+                        placeholder="Disc ₹"
+                        title="Per-item Discount (₹)"
+                        className="w-full rounded-lg border border-stone-700 bg-[#1a1612] px-2 py-1 text-right text-xs font-semibold text-emerald-400 placeholder-stone-500 outline-none focus:border-amber-400"
+                      />
                     </div>
+                  </div>
+
+                  <div className="mt-2 flex items-center justify-between text-[11px]">
+                    <span className="text-stone-500">
+                      {item.qty} {item.unit} × {formatINR(item.rate)}
+                      {item.discount > 0 ? ` - ${formatINR(item.discount)}` : ""}
+                    </span>
+                    <span className="text-xs font-extrabold text-[#f0cf85]">
+                      {formatINR(item.amount)}
+                    </span>
                   </div>
                 </div>
               ))}
             </div>
           )}
 
-          {/* Adjustments: Discount, GST, Transport */}
+          {/* Adjustments: Extra Discount, GST, Transport */}
           <div className="mt-4 grid grid-cols-3 gap-2 border-t border-stone-800 pt-3">
             <div>
               <label className="mb-1 block text-[11px] text-stone-400">
-                Discount (₹)
+                Extra Disc (₹)
               </label>
               <input
                 type="number"
@@ -704,7 +1009,7 @@ export function NewBillTab({
             </div>
             {discountVal > 0 && (
               <div className="flex justify-between text-emerald-400">
-                <span>Discount (-)</span>
+                <span>Extra Discount (-)</span>
                 <span>-{formatINR(discountVal)}</span>
               </div>
             )}
@@ -727,7 +1032,9 @@ export function NewBillTab({
             </div>
             <div className="flex justify-between font-semibold text-stone-300">
               <span>Balance Due (Baaki)</span>
-              <span className={balanceDue > 0 ? "text-red-400" : "text-emerald-400"}>
+              <span
+                className={balanceDue > 0 ? "text-red-400" : "text-emerald-400"}
+              >
                 {formatINR(balanceDue)}
               </span>
             </div>
@@ -739,7 +1046,7 @@ export function NewBillTab({
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#d4a853] to-[#b8862d] py-3 text-sm font-extrabold text-stone-950 shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <CheckCircle2 className="h-5 w-5" />
-            Save & Generate Bill
+            {editingBill ? "Update Bill" : "Save & Generate Bill"}
           </button>
         </section>
       </div>

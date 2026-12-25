@@ -12,8 +12,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { DEFAULT_SAMAN_LIST } from "@/lib/furniture/defaults";
-import { createId, formatINR } from "@/lib/furniture/store";
+import { DEFAULT_SAMAN_LIST, UNIT_OPTIONS } from "@/lib/furniture/defaults";
+import { createId } from "@/lib/furniture/store";
 import type { Bill, CatalogItem, ShopSettings } from "@/lib/furniture/types";
 
 interface CatalogAndSettingsTabProps {
@@ -48,6 +48,7 @@ export function CatalogAndSettingsTab({
 
   const [newName, setNewName] = useState("");
   const [newHindi, setNewHindi] = useState("");
+  const [newUnit, setNewUnit] = useState("Pc");
   const [newPrice, setNewPrice] = useState("");
   const [newDetails, setNewDetails] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -70,12 +71,13 @@ export function CatalogAndSettingsTab({
       hindiLabel: newHindi.trim() || name,
       category: "Furniture",
       defaultPrice: Math.max(0, Number.parseFloat(newPrice) || 0),
-      unit: "Pc",
+      unit: newUnit,
       defaultDetails: newDetails.trim(),
     };
     onUpdateCatalog([...catalog, next]);
     setNewName("");
     setNewHindi("");
+    setNewUnit("Pc");
     setNewPrice("");
     setNewDetails("");
   };
@@ -126,7 +128,7 @@ export function CatalogAndSettingsTab({
               Saman List Master ({catalog.length} Items)
             </h2>
             <p className="text-xs text-stone-400">
-              Yahan se kisi bhi saman ka default rate ya details update karein
+              Yahan se kisi bhi saman ka default rate, unit (Pc/Litre/Kg), ya details update karein
             </p>
           </div>
           <button
@@ -150,7 +152,7 @@ export function CatalogAndSettingsTab({
         {/* Add New Item */}
         <form
           onSubmit={handleAddCatalogItem}
-          className="grid grid-cols-1 gap-2.5 rounded-2xl border border-stone-800 bg-[#1a1612] p-4 sm:grid-cols-5"
+          className="grid grid-cols-1 gap-2.5 rounded-2xl border border-stone-800 bg-[#1a1612] p-4 sm:grid-cols-6"
         >
           <input
             type="text"
@@ -174,6 +176,17 @@ export function CatalogAndSettingsTab({
             onChange={(e) => setNewDetails(e.target.value)}
             className="rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
           />
+          <select
+            value={newUnit}
+            onChange={(e) => setNewUnit(e.target.value)}
+            className="rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+          >
+            {UNIT_OPTIONS.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </select>
           <input
             type="number"
             placeholder="Default Rate (₹)"
@@ -212,6 +225,23 @@ export function CatalogAndSettingsTab({
               </div>
 
               <div className="flex items-center gap-2">
+                <select
+                  value={item.unit}
+                  onChange={(e) =>
+                    onUpdateCatalog(
+                      catalog.map((c) =>
+                        c.id === item.id ? { ...c, unit: e.target.value } : c
+                      )
+                    )
+                  }
+                  className="rounded-lg border border-stone-700 bg-[#120f0c] px-2 py-1 text-xs text-stone-200 outline-none focus:border-amber-400"
+                >
+                  {UNIT_OPTIONS.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
                 <div className="text-right">
                   <span className="block text-[10px] text-stone-500">
                     Default Rate
@@ -262,7 +292,7 @@ export function CatalogAndSettingsTab({
       >
         <h2 className="flex items-center gap-2 text-base font-bold text-[#f0cf85]">
           <Store className="h-5 w-5" />
-          Shop Details & Bill Header
+          Shop Details & Social Links (PDF Header/Footer)
         </h2>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -336,6 +366,41 @@ export function CatalogAndSettingsTab({
               value={localSettings.upiId}
               onChange={(e) =>
                 setLocalSettings({ ...localSettings, upiId: e.target.value })
+              }
+              className="w-full rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs text-stone-400">
+              Instagram ID (PDF par dikhega)
+            </label>
+            <input
+              type="text"
+              value={localSettings.instagramId}
+              onChange={(e) =>
+                setLocalSettings({
+                  ...localSettings,
+                  instagramId: e.target.value,
+                })
+              }
+              className="w-full rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-stone-400">
+              Facebook ID (PDF par dikhega)
+            </label>
+            <input
+              type="text"
+              value={localSettings.facebookId}
+              onChange={(e) =>
+                setLocalSettings({
+                  ...localSettings,
+                  facebookId: e.target.value,
+                })
               }
               className="w-full rounded-xl border border-stone-700 bg-[#120f0c] px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
             />
@@ -423,10 +488,9 @@ export function CatalogAndSettingsTab({
                 1. Direct Android App Install (PWA)
               </p>
               <p className="mt-1 text-stone-400">
-                Android Chrome me open karein → Menu (⋮) →{" "}
+                Android Chrome me Vercel URL open karein → Menu (⋮) →{" "}
                 <strong>&ldquo;Install App&rdquo;</strong> ya{" "}
-                <strong>&ldquo;Add to Home Screen&rdquo;</strong> dabayein. Bina
-                APK build kiye turant app icon ban jayega!
+                <strong>&ldquo;Add to Home Screen&rdquo;</strong> dabayein.
               </p>
               {canInstallPwa && (
                 <button
@@ -445,11 +509,9 @@ export function CatalogAndSettingsTab({
                 2. Native Android APK (.apk file)
               </p>
               <p className="mt-1 text-stone-400">
-                Capacitor Android project (<code>android/</code>) aur GitHub
-                Actions workflow (<code>.github/workflows/build-apk.yml</code>)
-                ready hai. Android Studio me <code>android/</code> open karke{" "}
-                <strong>Build → Build APK(s)</strong> karein ya GitHub par push
-                karke <code>app-debug.apk</code> download karein.
+                Capacitor Android project (<code>android/</code>) ready hai.
+                Android Studio me <code>android/</code> open karke{" "}
+                <strong>Build → Build APK(s)</strong> karein.
               </p>
             </div>
           </div>

@@ -4,10 +4,13 @@ import * as XLSX from "xlsx";
 import { formatINR, numberToIndianWords } from "./store";
 import type { Bill, ShopSettings } from "./types";
 
-async function loadLogoDataUrl(): Promise<string | null> {
+async function loadImageDataUrl(
+  path: string,
+  mime: "image/jpeg" | "image/png" = "image/jpeg"
+): Promise<string | null> {
   if (typeof window === "undefined") return null;
   try {
-    const res = await fetch("/danish-logo.jpg");
+    const res = await fetch(path);
     if (!res.ok) return null;
     const blob = await res.blob();
     return await new Promise((resolve) => {
@@ -20,83 +23,104 @@ async function loadLogoDataUrl(): Promise<string | null> {
   } catch {
     return null;
   }
+  void mime;
 }
 
-export async function downloadBillPdf(
+export async function generateBillPdfDoc(
   bill: Bill,
   settings: ShopSettings
-): Promise<void> {
+): Promise<{ doc: jsPDF; fileName: string }> {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const logoData = await loadLogoDataUrl();
+  const pageHeight = doc.internal.pageSize.getHeight();
 
-  // Outer border
-  doc.setDrawColor(180, 140, 70);
-  doc.setLineWidth(0.6);
-  doc.rect(8, 8, pageWidth - 16, 281);
+  const [logoData, stampData] = await Promise.all([
+    loadImageDataUrl("/danish-logo.jpg", "image/jpeg"),
+    loadImageDataUrl("/danish-stamp.png", "image/png"),
+  ]);
+
+  // Double-line luxury border around page
+  doc.setDrawColor(40, 30, 22);
+  doc.setLineWidth(0.9);
+  doc.rect(6, 6, pageWidth - 12, pageHeight - 12);
+  doc.setDrawColor(196, 152, 70);
+  doc.setLineWidth(0.45);
+  doc.rect(8, 8, pageWidth - 16, pageHeight - 16);
 
   // Header background band
   doc.setFillColor(24, 20, 16);
-  doc.rect(8, 8, pageWidth - 16, 38, "F");
+  doc.rect(8, 8, pageWidth - 16, 40, "F");
 
   if (logoData) {
-    doc.addImage(logoData, "JPEG", 12, 11, 32, 32);
+    doc.addImage(logoData, "JPEG", 12, 11.5, 33, 33);
   }
 
-  const textStartX = logoData ? 48 : 14;
-  doc.setTextColor(228, 184, 96);
+  const textStartX = logoData ? 49 : 14;
+  doc.setTextColor(240, 207, 133);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
+  doc.setFontSize(18.5);
   doc.text(settings.shopName.toUpperCase(), textStartX, 19);
 
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
-  doc.text(`PROPRIETOR: ${settings.proprietor.toUpperCase()}`, textStartX, 25);
+  doc.text(`PROPRIETOR: ${settings.proprietor.toUpperCase()}`, textStartX, 25.5);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.2);
-  doc.setTextColor(230, 224, 214);
-  const addrLines = doc.splitTextToSize(settings.address, pageWidth - textStartX - 14);
-  doc.text(addrLines, textStartX, 30);
+  doc.setTextColor(232, 226, 216);
+  const addrLines = doc.splitTextToSize(
+    settings.address,
+    pageWidth - textStartX - 14
+  );
+  doc.text(addrLines, textStartX, 30.5);
 
   const contactParts: string[] = [];
-  if (settings.phone) contactParts.push(`Mob: ${settings.phone}`);
+  if (settings.phone) contactParts.push(`Mob/WhatsApp: ${settings.phone}`);
   if (settings.altPhone) contactParts.push(settings.altPhone);
   if (settings.gstin) contactParts.push(`GSTIN: ${settings.gstin}`);
   if (contactParts.length > 0) {
-    doc.text(contactParts.join("  |  "), textStartX, 41.5);
+    doc.setTextColor(240, 207, 133);
+    doc.text(contactParts.join("  |  "), textStartX, 43);
   }
 
-  // Invoice Meta & Customer Box
+  // Invoice & Customer Box
   doc.setTextColor(20, 20, 20);
-  doc.setFillColor(248, 245, 238);
-  doc.rect(11, 50, pageWidth - 22, 26, "F");
-  doc.setDrawColor(215, 205, 185);
-  doc.setLineWidth(0.3);
-  doc.rect(11, 50, pageWidth - 22, 26);
+  doc.setFillColor(250, 247, 241);
+  doc.rect(11, 52, pageWidth - 22, 28, "F");
+  doc.setDrawColor(210, 195, 168);
+  doc.setLineWidth(0.35);
+  doc.rect(11, 52, pageWidth - 22, 28);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.text("BILL TO (CUSTOMER):", 14, 56);
-  doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text(`Name: ${bill.customerName || "Walk-in Customer"}`, 14, 62);
-  doc.text(`Mobile: ${bill.customerMobile || "-"}`, 14, 67.5);
+  doc.setTextColor(120, 86, 30);
+  doc.text("BILL TO (CUSTOMER DETAILS):", 14, 57.5);
+  doc.setTextColor(20, 20, 20);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.text(bill.customerName || "Walk-in Customer", 14, 63);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.8);
+  doc.text(`Mobile: ${bill.customerMobile || "-"}`, 14, 68.5);
   const custAddr = doc.splitTextToSize(
     `Address: ${bill.customerAddress || "-"}`,
     108
   );
-  doc.text(custAddr.slice(0, 2), 14, 73);
+  doc.text(custAddr.slice(0, 2), 14, 74);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text("INVOICE / BILL", pageWidth - 14, 56, { align: "right" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text(`Bill No: ${bill.invoiceNumber}`, pageWidth - 14, 62, {
+  doc.setFontSize(10.5);
+  doc.setTextColor(120, 86, 30);
+  doc.text("RETAIL INVOICE", pageWidth - 14, 57.5, { align: "right" });
+  doc.setTextColor(20, 20, 20);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.text(`Bill No: ${bill.invoiceNumber}`, pageWidth - 14, 63, {
     align: "right",
   });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.8);
   doc.text(
     `Date: ${new Date(bill.date).toLocaleDateString("en-IN", {
       day: "2-digit",
@@ -104,13 +128,13 @@ export async function downloadBillPdf(
       year: "numeric",
     })}`,
     pageWidth - 14,
-    67.5,
+    68.5,
     { align: "right" }
   );
   doc.text(
     `Status: ${bill.paymentStatus} (${bill.paymentMode})`,
     pageWidth - 14,
-    73,
+    74,
     { align: "right" }
   );
 
@@ -121,42 +145,51 @@ export async function downloadBillPdf(
     item.details || "-",
     `${item.qty} ${item.unit}`,
     `Rs. ${item.rate.toLocaleString("en-IN")}`,
+    item.discount ? `Rs. ${item.discount.toLocaleString("en-IN")}` : "-",
     `Rs. ${item.amount.toLocaleString("en-IN")}`,
   ]);
 
   autoTable(doc, {
-    startY: 80,
+    startY: 84,
     margin: { left: 11, right: 11 },
-    head: [["S.No", "Saman / Item", "Details / Model", "Qty", "Rate", "Amount"]],
+    head: [
+      ["S.No", "Saman / Item", "Details / Model", "Qty", "Rate", "Disc.", "Amount"],
+    ],
     body: rows,
     theme: "grid",
     headStyles: {
       fillColor: [36, 30, 24],
       textColor: [240, 207, 133],
       fontStyle: "bold",
-      fontSize: 9,
+      fontSize: 8.5,
     },
     bodyStyles: {
-      fontSize: 9,
+      fontSize: 8.5,
       textColor: [25, 25, 25],
+      cellPadding: 2.3,
+    },
+    alternateRowStyles: {
+      fillColor: [251, 249, 245],
     },
     columnStyles: {
-      0: { cellWidth: 13, halign: "center" },
-      1: { cellWidth: 42, fontStyle: "bold" },
-      2: { cellWidth: 48 },
+      0: { cellWidth: 11, halign: "center" },
+      1: { cellWidth: 37, fontStyle: "bold" },
+      2: { cellWidth: 42 },
       3: { cellWidth: 22, halign: "center" },
-      4: { cellWidth: 29, halign: "right" },
-      5: { cellWidth: 34, halign: "right", fontStyle: "bold" },
+      4: { cellWidth: 25, halign: "right" },
+      5: { cellWidth: 21, halign: "right" },
+      6: { cellWidth: 30, halign: "right", fontStyle: "bold" },
     },
   });
 
   const finalY =
     (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable
-      ?.finalY ?? 140;
+      ?.finalY ?? 145;
 
-  // Totals & Words
-  let y = Math.min(finalY + 8, 228);
+  let y = Math.min(finalY + 7, 212);
 
+  // Left: Words + Warranty
+  doc.setTextColor(30, 30, 30);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
   doc.text("Amount in Words:", 14, y);
@@ -165,33 +198,33 @@ export async function downloadBillPdf(
     numberToIndianWords(bill.grandTotal),
     102
   );
-  doc.text(wordsLines, 14, y + 5);
+  doc.text(wordsLines, 14, y + 4.5);
 
   if (bill.warrantyNote) {
     doc.setFont("helvetica", "bold");
-    doc.text("Warranty / Guarantee:", 14, y + 16);
+    doc.text("Warranty / Guarantee:", 14, y + 15);
     doc.setFont("helvetica", "normal");
     const wLines = doc.splitTextToSize(bill.warrantyNote, 102);
-    doc.text(wLines.slice(0, 2), 14, y + 21);
+    doc.text(wLines.slice(0, 2), 14, y + 19.5);
   }
 
-  // Right summary box
+  // Right: Totals Box
   const boxX = pageWidth - 82;
   const valX = pageWidth - 14;
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   doc.setFont("helvetica", "normal");
   doc.text("Subtotal:", boxX, y);
   doc.text(`Rs. ${bill.subtotal.toLocaleString("en-IN")}`, valX, y, {
     align: "right",
   });
-  y += 5.5;
+  y += 5;
 
   if (bill.discount > 0) {
-    doc.text("Discount (-):", boxX, y);
-    doc.text(`Rs. ${bill.discount.toLocaleString("en-IN")}`, valX, y, {
+    doc.text("Extra Discount (-):", boxX, y);
+    doc.text(`-Rs. ${bill.discount.toLocaleString("en-IN")}`, valX, y, {
       align: "right",
     });
-    y += 5.5;
+    y += 5;
   }
 
   if (bill.gstAmount > 0) {
@@ -199,7 +232,7 @@ export async function downloadBillPdf(
     doc.text(`Rs. ${bill.gstAmount.toLocaleString("en-IN")}`, valX, y, {
       align: "right",
     });
-    y += 5.5;
+    y += 5;
   }
 
   if (bill.transportCharge > 0) {
@@ -207,69 +240,147 @@ export async function downloadBillPdf(
     doc.text(`Rs. ${bill.transportCharge.toLocaleString("en-IN")}`, valX, y, {
       align: "right",
     });
-    y += 5.5;
+    y += 5;
   }
 
-  doc.setDrawColor(180, 140, 70);
-  doc.line(boxX, y - 1.5, valX, y - 1.5);
+  doc.setDrawColor(196, 152, 70);
+  doc.line(boxX, y - 1, valX, y - 1);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text("GRAND TOTAL:", boxX, y + 4);
-  doc.text(`Rs. ${bill.grandTotal.toLocaleString("en-IN")}`, valX, y + 4, {
+  doc.text("GRAND TOTAL:", boxX, y + 4.5);
+  doc.text(`Rs. ${bill.grandTotal.toLocaleString("en-IN")}`, valX, y + 4.5, {
     align: "right",
   });
 
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.setTextColor(22, 128, 60);
   doc.text("Paid Amount:", boxX, y + 10.5);
   doc.text(`Rs. ${bill.paidAmount.toLocaleString("en-IN")}`, valX, y + 10.5, {
     align: "right",
   });
 
-  doc.setTextColor(bill.balanceDue > 0 ? 185 : 22, bill.balanceDue > 0 ? 28 : 128, bill.balanceDue > 0 ? 28 : 60);
+  doc.setTextColor(
+    bill.balanceDue > 0 ? 185 : 22,
+    bill.balanceDue > 0 ? 28 : 128,
+    bill.balanceDue > 0 ? 28 : 60
+  );
   doc.text("Balance Due (Baaki):", boxX, y + 16);
   doc.text(`Rs. ${bill.balanceDue.toLocaleString("en-IN")}`, valX, y + 16, {
     align: "right",
   });
 
-  // Terms & Signatures at bottom
+  // Terms & Stamp + Signature
   doc.setTextColor(60, 60, 60);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  doc.text("Terms & Conditions:", 14, 256);
+  doc.text("Terms & Conditions:", 14, 240);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
-  const termsLines = doc.splitTextToSize(settings.terms, 110);
-  doc.text(termsLines.slice(0, 4), 14, 260.5);
+  doc.setFontSize(7.4);
+  const termsLines = doc.splitTextToSize(settings.terms, 108);
+  doc.text(termsLines.slice(0, 4), 14, 244.5);
+
+  if (stampData) {
+    doc.addImage(stampData, "PNG", pageWidth - 52, 232, 32, 32);
+  }
 
   doc.setDrawColor(120, 120, 120);
-  doc.line(135, 272, pageWidth - 14, 272);
+  doc.line(135, 265, pageWidth - 14, 265);
+  doc.setTextColor(25, 25, 25);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.text(`For ${settings.shopName}`, pageWidth - 14, 277, {
+  doc.setFontSize(8.2);
+  doc.text(`For ${settings.shopName}`, pageWidth - 14, 269.5, {
     align: "right",
   });
   doc.setFont("helvetica", "normal");
-  doc.text(`Prop: ${settings.proprietor}`, pageWidth - 14, 281.5, {
+  doc.text(`Prop: ${settings.proprietor}`, pageWidth - 14, 273.5, {
     align: "right",
   });
 
-  doc.save(`${bill.invoiceNumber}_${(bill.customerName || "Bill").replace(/\s+/g, "_")}.pdf`);
+  // Social Media & Computer-based Bill Footer
+  doc.setDrawColor(215, 200, 175);
+  doc.line(11, 276.5, pageWidth - 11, 276.5);
+
+  // WhatsApp badge
+  doc.setFillColor(37, 211, 102);
+  doc.roundedRect(13, 278.2, 4.2, 4.2, 1, 1, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.5);
+  doc.text("W", 15.1, 281.2, { align: "center" });
+  doc.setTextColor(40, 40, 40);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.text(settings.phone || "WhatsApp", 18.8, 281.3);
+
+  // Instagram badge
+  doc.setFillColor(225, 48, 108);
+  doc.roundedRect(62, 278.2, 4.2, 4.2, 1, 1, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.5);
+  doc.text("IG", 64.1, 281.2, { align: "center" });
+  doc.setTextColor(40, 40, 40);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.text(
+    `@${settings.instagramId || "Danishfurniturehouse"}`,
+    67.8,
+    281.3
+  );
+
+  // Facebook badge
+  doc.setFillColor(24, 119, 242);
+  doc.roundedRect(124, 278.2, 4.2, 4.2, 1, 1, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.8);
+  doc.text("f", 126.1, 281.3, { align: "center" });
+  doc.setTextColor(40, 40, 40);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.text(settings.facebookId || "Danishfurniturehouse", 129.8, 281.3);
+
+  // Computer-generated bill notice
+  doc.setTextColor(95, 95, 95);
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(7.3);
+  doc.text(
+    "This is a computer-generated bill. Any doubt, please contact us.",
+    pageWidth / 2,
+    286.8,
+    { align: "center" }
+  );
+
+  const fileName = `${bill.invoiceNumber}_${(bill.customerName || "Bill").replace(
+    /\s+/g,
+    "_"
+  )}.pdf`;
+
+  return { doc, fileName };
 }
 
-export function buildWhatsAppShareUrl(
+export async function downloadBillPdf(
   bill: Bill,
   settings: ShopSettings
-): string {
+): Promise<void> {
+  const { doc, fileName } = await generateBillPdfDoc(bill, settings);
+  doc.save(fileName);
+}
+
+export function buildWhatsAppText(bill: Bill, settings: ShopSettings): string {
   const itemLines = bill.items
     .map(
       (it, idx) =>
-        `${idx + 1}. *${it.name}*${it.details ? ` (${it.details})` : ""} — ${it.qty} ${it.unit} x ${formatINR(it.rate)} = *${formatINR(it.amount)}*`
+        `${idx + 1}. *${it.name}*${it.details ? ` (${it.details})` : ""} — ${
+          it.qty
+        } ${it.unit} x ${formatINR(it.rate)}${
+          it.discount > 0 ? ` (-${formatINR(it.discount)})` : ""
+        } = *${formatINR(it.amount)}*`
     )
     .join("\n");
 
-  const lines = [
+  return [
     `*${settings.shopName}*`,
     `Proprietor: *${settings.proprietor}*`,
     `${settings.address}`,
@@ -284,24 +395,71 @@ export function buildWhatsAppShareUrl(
     itemLines,
     "--------------------------------",
     `Subtotal: ${formatINR(bill.subtotal)}`,
-    bill.discount > 0 ? `Discount: -${formatINR(bill.discount)}` : "",
-    bill.gstAmount > 0 ? `GST (${bill.gstPercent}%): ${formatINR(bill.gstAmount)}` : "",
-    bill.transportCharge > 0 ? `Transport: ${formatINR(bill.transportCharge)}` : "",
+    bill.discount > 0 ? `Extra Discount: -${formatINR(bill.discount)}` : "",
+    bill.gstAmount > 0
+      ? `GST (${bill.gstPercent}%): ${formatINR(bill.gstAmount)}`
+      : "",
+    bill.transportCharge > 0
+      ? `Transport: ${formatINR(bill.transportCharge)}`
+      : "",
     `*GRAND TOTAL: ${formatINR(bill.grandTotal)}*`,
     `Paid: ${formatINR(bill.paidAmount)} (${bill.paymentMode})`,
-    bill.balanceDue > 0 ? `*Balance Due (Baaki): ${formatINR(bill.balanceDue)}*` : "*Status: FULL PAID*",
+    bill.balanceDue > 0
+      ? `*Balance Due (Baaki): ${formatINR(bill.balanceDue)}*`
+      : "*Status: FULL PAID*",
     bill.warrantyNote ? `\nWarranty: ${bill.warrantyNote}` : "",
-    "\nDhanyawad! Fir padharein.",
+    `\nInstagram: @${settings.instagramId || "Danishfurniturehouse"}`,
+    `Facebook: ${settings.facebookId || "Danishfurniturehouse"}`,
+    "\nThis is a computer-generated bill. Any doubt, please contact us.",
   ]
     .filter(Boolean)
     .join("\n");
+}
 
+export function buildWhatsAppShareUrl(
+  bill: Bill,
+  settings: ShopSettings
+): string {
   const cleanPhone = bill.customerMobile.replace(/\D/g, "");
   const phonePrefix = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-  const encoded = encodeURIComponent(lines);
+  const encoded = encodeURIComponent(buildWhatsAppText(bill, settings));
   return phonePrefix
     ? `https://wa.me/${phonePrefix}?text=${encoded}`
     : `https://wa.me/?text=${encoded}`;
+}
+
+export async function shareBillPdfToWhatsApp(
+  bill: Bill,
+  settings: ShopSettings
+): Promise<"shared_native" | "downloaded_and_opened"> {
+  const { doc, fileName } = await generateBillPdfDoc(bill, settings);
+  const pdfBlob = doc.output("blob");
+  const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+  const text = buildWhatsAppText(bill, settings);
+
+  if (
+    typeof navigator !== "undefined" &&
+    typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function" &&
+    navigator.canShare({ files: [pdfFile] })
+  ) {
+    try {
+      await navigator.share({
+        title: `${settings.shopName} - ${bill.invoiceNumber}`,
+        text,
+        files: [pdfFile],
+      });
+      return "shared_native";
+    } catch {
+      // Fallback below if user cancelled or share failed
+    }
+  }
+
+  // Fallback for desktop browsers: download PDF + open WhatsApp chat
+  doc.save(fileName);
+  const url = buildWhatsAppShareUrl(bill, settings);
+  window.open(url, "_blank", "noopener,noreferrer");
+  return "downloaded_and_opened";
 }
 
 export function exportBillsToExcel(bills: Bill[]): void {
@@ -321,6 +479,7 @@ export function exportBillsToExcel(bills: Bill[]): void {
     "Balance Due": b.balanceDue,
     Mode: b.paymentMode,
     Status: b.paymentStatus,
+    Delivery: b.deliveryStatus ?? "DELIVERED",
   }));
 
   const ws = XLSX.utils.json_to_sheet(rows);

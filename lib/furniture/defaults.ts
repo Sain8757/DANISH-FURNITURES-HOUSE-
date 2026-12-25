@@ -1,5 +1,16 @@
 import type { CatalogItem, ShopSettings } from "./types";
 
+export const UNIT_OPTIONS = [
+  "Pc",
+  "Set",
+  "Litre",
+  "Kg",
+  "Box",
+  "Pair",
+  "Sq.Ft",
+  "Meter",
+] as const;
+
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   shopName: "DANISH FURNITURE HOUSE",
   proprietor: "MD RAHMAT",
@@ -9,6 +20,8 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   altPhone: "",
   gstin: "",
   upiId: "",
+  instagramId: "Danishfurniturehouse",
+  facebookId: "Danishfurniturehouse",
   invoicePrefix: "DFH",
   defaultGstPercent: 0,
   terms:
@@ -113,8 +126,8 @@ export const DEFAULT_SAMAN_LIST: CatalogItem[] = [
     hindiLabel: "फ्रिज (Refrigerator)",
     category: "Electronics",
     defaultPrice: 15500,
-    unit: "Pc",
-    defaultDetails: "Single / Double Door",
+    unit: "Litre",
+    defaultDetails: "190L Single / Double Door",
   },
   {
     id: "item-11",
@@ -123,8 +136,8 @@ export const DEFAULT_SAMAN_LIST: CatalogItem[] = [
     hindiLabel: "वाशिंग मशीन",
     category: "Electronics",
     defaultPrice: 13500,
-    unit: "Pc",
-    defaultDetails: "Semi / Fully Automatic",
+    unit: "Kg",
+    defaultDetails: "7 Kg Semi / Fully Automatic",
   },
   {
     id: "item-12",

@@ -3,18 +3,20 @@
 import React, { useMemo, useState } from "react";
 import {
   Download,
+  Edit3,
   Eye,
   FileSpreadsheet,
   IndianRupee,
   MessageCircle,
   Search,
   Trash2,
+  Truck,
 } from "lucide-react";
 import { formatINR } from "@/lib/furniture/store";
 import {
-  buildWhatsAppShareUrl,
   downloadBillPdf,
   exportBillsToExcel,
+  shareBillPdfToWhatsApp,
 } from "@/lib/furniture/pdf";
 import type { Bill, PaymentMode, ShopSettings } from "@/lib/furniture/types";
 
@@ -23,6 +25,8 @@ interface BillsAndKhataTabProps {
   bills: Bill[];
   settings: ShopSettings;
   onViewBill: (bill: Bill) => void;
+  onEditBill: (bill: Bill) => void;
+  onToggleDelivery: (billId: string) => void;
   onDeleteBill: (id: string) => void;
   onCollectPayment: (billId: string, amount: number, payMode: PaymentMode) => void;
 }
@@ -32,13 +36,15 @@ export function BillsAndKhataTab({
   bills,
   settings,
   onViewBill,
+  onEditBill,
+  onToggleDelivery,
   onDeleteBill,
   onCollectPayment,
 }: BillsAndKhataTabProps) {
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "PAID" | "BAAKI">(
-    mode === "khata" ? "BAAKI" : "ALL"
-  );
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "PAID" | "BAAKI" | "PENDING_DELIVERY"
+  >(mode === "khata" ? "BAAKI" : "ALL");
   const [settlingBill, setSettlingBill] = useState<Bill | null>(null);
   const [settleAmount, setSettleAmount] = useState("");
   const [settleMode, setSettleMode] = useState<PaymentMode>("CASH");
@@ -48,6 +54,11 @@ export function BillsAndKhataTab({
     return bills.filter((b) => {
       if (statusFilter === "PAID" && b.balanceDue > 0) return false;
       if (statusFilter === "BAAKI" && b.balanceDue <= 0) return false;
+      if (
+        statusFilter === "PENDING_DELIVERY" &&
+        b.deliveryStatus !== "PENDING"
+      )
+        return false;
       if (!q) return true;
       return (
         b.invoiceNumber.toLowerCase().includes(q) ||
@@ -120,18 +131,25 @@ export function BillsAndKhataTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(["ALL", "PAID", "BAAKI"] as const).map((st) => (
+          {(
+            [
+              { id: "ALL", label: "All Bills" },
+              { id: "PAID", label: "Full Paid" },
+              { id: "BAAKI", label: "Baaki / Udhaar" },
+              { id: "PENDING_DELIVERY", label: "Pending Delivery" },
+            ] as const
+          ).map((st) => (
             <button
-              key={st}
+              key={st.id}
               type="button"
-              onClick={() => setStatusFilter(st)}
+              onClick={() => setStatusFilter(st.id)}
               className={`rounded-xl px-3 py-2 text-xs font-bold transition ${
-                statusFilter === st
+                statusFilter === st.id
                   ? "bg-amber-500 text-stone-950"
                   : "border border-stone-700 bg-[#120f0c] text-stone-300"
               }`}
             >
-              {st === "ALL" ? "All Bills" : st === "PAID" ? "Full Paid" : "Baaki / Udhaar"}
+              {st.label}
             </button>
           ))}
 
@@ -148,7 +166,7 @@ export function BillsAndKhataTab({
         </div>
       </div>
 
-      {/* Khata Summary Cards when in Khata mode */}
+      {/* Khata Summary Cards */}
       {mode === "khata" && khataSummary.length > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {khataSummary.map((c, idx) => (
@@ -219,11 +237,18 @@ export function BillsAndKhataTab({
                   >
                     {bill.paymentStatus}
                   </span>
+                  {bill.deliveryStatus === "PENDING" && (
+                    <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold text-orange-300">
+                      Delivery Pending
+                    </span>
+                  )}
                 </div>
 
                 <p className="truncate text-xs text-stone-400">
                   {new Date(bill.date).toLocaleDateString("en-IN")} •{" "}
-                  {bill.items.map((i) => `${i.name} (x${i.qty})`).join(", ")}
+                  {bill.items
+                    .map((i) => `${i.name} (${i.qty} ${i.unit})`)
+                    .join(", ")}
                 </p>
 
                 <div className="flex flex-wrap gap-4 pt-1 text-xs">
@@ -258,11 +283,34 @@ export function BillsAndKhataTab({
 
                 <button
                   type="button"
+                  onClick={() => onToggleDelivery(bill.id)}
+                  title="Toggle Delivery Status"
+                  className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold ${
+                    bill.deliveryStatus === "PENDING"
+                      ? "bg-orange-500/20 text-orange-300"
+                      : "bg-stone-800 text-stone-300 hover:bg-stone-700"
+                  }`}
+                >
+                  <Truck className="h-3.5 w-3.5" />
+                  {bill.deliveryStatus === "PENDING" ? "Pending" : "Delivered"}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => onViewBill(bill)}
                   className="inline-flex items-center gap-1 rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/25"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   View
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onEditBill(bill)}
+                  className="inline-flex items-center justify-center rounded-xl bg-stone-800 p-2 text-stone-200 hover:bg-stone-700"
+                  title="Edit Bill"
+                >
+                  <Edit3 className="h-4 w-4" />
                 </button>
 
                 <button
@@ -274,15 +322,14 @@ export function BillsAndKhataTab({
                   PDF
                 </button>
 
-                <a
-                  href={buildWhatsAppShareUrl(bill, settings)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => shareBillPdfToWhatsApp(bill, settings)}
                   className="inline-flex items-center justify-center rounded-xl bg-emerald-600/20 p-2 text-emerald-400 hover:bg-emerald-600/30"
-                  aria-label="Share on WhatsApp"
+                  title="Send PDF on WhatsApp"
                 >
                   <MessageCircle className="h-4 w-4" />
-                </a>
+                </button>
 
                 <button
                   type="button"
