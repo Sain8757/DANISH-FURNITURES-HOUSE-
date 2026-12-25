@@ -370,6 +370,7 @@ export default function DanishFurnitureBillingPage() {
         bill={previewBill}
         settings={settings}
         onClose={() => setPreviewBill(null)}
+        onDeleteBill={handleDeleteBill}
       />
     </div>
   );

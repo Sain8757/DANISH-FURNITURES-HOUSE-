@@ -16,7 +16,7 @@ import { formatINR } from "@/lib/furniture/store";
 import {
   downloadBillPdf,
   exportBillsToExcel,
-  shareBillPdfToWhatsApp,
+  openCustomerWhatsAppWithPdf,
 } from "@/lib/furniture/pdf";
 import type { Bill, PaymentMode, ShopSettings } from "@/lib/furniture/types";
 
@@ -324,9 +324,9 @@ export function BillsAndKhataTab({
 
                 <button
                   type="button"
-                  onClick={() => shareBillPdfToWhatsApp(bill, settings)}
+                  onClick={() => openCustomerWhatsAppWithPdf(bill, settings)}
                   className="inline-flex items-center justify-center rounded-xl bg-emerald-600/20 p-2 text-emerald-400 hover:bg-emerald-600/30"
-                  title="Send PDF on WhatsApp"
+                  title="Open Customer WhatsApp + Download PDF"
                 >
                   <MessageCircle className="h-4 w-4" />
                 </button>

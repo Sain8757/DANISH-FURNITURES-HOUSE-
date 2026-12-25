@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, MessageCircle, Printer, X } from "lucide-react";
+import { Download, MessageCircle, Printer, Share2, Trash2, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { formatINR, numberToIndianWords } from "@/lib/furniture/store";
 import {
   downloadBillPdf,
-  shareBillPdfToWhatsApp,
+  openCustomerWhatsAppWithPdf,
+  shareBillPdfNative,
 } from "@/lib/furniture/pdf";
 import type { Bill, ShopSettings } from "@/lib/furniture/types";
 
@@ -14,12 +15,14 @@ interface InvoicePreviewModalProps {
   bill: Bill | null;
   settings: ShopSettings;
   onClose: () => void;
+  onDeleteBill: (id: string) => void;
 }
 
 export function InvoicePreviewModal({
   bill,
   settings,
   onClose,
+  onDeleteBill,
 }: InvoicePreviewModalProps) {
   const [waHint, setWaHint] = useState<string>("");
 
@@ -31,10 +34,20 @@ export function InvoicePreviewModal({
       )}&am=${bill.balanceDue > 0 ? bill.balanceDue : bill.grandTotal}&cu=INR`
     : "";
 
-  const handleWhatsAppPdf = async () => {
-    const res = await shareBillPdfToWhatsApp(bill, settings);
+  const handleDirectWhatsApp = async () => {
+    await openCustomerWhatsAppWithPdf(bill, settings);
+    setWaHint(
+      bill.customerMobile
+        ? `PDF download ho gaya & ${bill.customerMobile} par WhatsApp khul gaya — PDF attach karke send karein!`
+        : "PDF download ho gaya & WhatsApp khul gaya — PDF attach karke send karein!"
+    );
+    setTimeout(() => setWaHint(""), 6000);
+  };
+
+  const handleNativeSharePdf = async () => {
+    const res = await shareBillPdfNative(bill, settings);
     if (res === "downloaded_and_opened") {
-      setWaHint("PDF download ho gaya hai — WhatsApp me attach karke bhej dein!");
+      setWaHint("PDF download ho gaya & WhatsApp khul gaya!");
       setTimeout(() => setWaHint(""), 5000);
     }
   };
@@ -43,7 +56,7 @@ export function InvoicePreviewModal({
     <div className="fixed inset-0 z-50 flex flex-col bg-black/80 backdrop-blur-sm">
       {/* Action Bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-[#14110e] px-4 py-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300">
             {bill.invoiceNumber}
           </span>
@@ -78,11 +91,39 @@ export function InvoicePreviewModal({
 
           <button
             type="button"
-            onClick={handleWhatsAppPdf}
+            onClick={handleDirectWhatsApp}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-500"
           >
             <MessageCircle className="h-4 w-4" />
-            WhatsApp + PDF
+            WhatsApp (Number + PDF)
+          </button>
+
+          <button
+            type="button"
+            onClick={handleNativeSharePdf}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-stone-800 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-stone-700"
+          >
+            <Share2 className="h-4 w-4" />
+            Share PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Kya aap bill ${bill.invoiceNumber} delete karna chahte hain?`
+                )
+              ) {
+                onDeleteBill(bill.id);
+                onClose();
+              }
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-red-500/15 px-2.5 py-2 text-xs font-bold text-red-300 hover:bg-red-500/25"
+            title="Delete Bill"
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete
           </button>
 
           <button
@@ -99,25 +140,33 @@ export function InvoicePreviewModal({
       {/* Printable Invoice Sheet */}
       <div className="flex-1 overflow-y-auto p-3 sm:p-6">
         <div className="print-sheet mx-auto max-w-3xl rounded-xl border-4 border-double border-amber-600/80 bg-white text-stone-900 shadow-2xl">
-          {/* Top Brand Header */}
-          <div className="flex flex-col gap-4 bg-[#181410] p-5 text-white sm:flex-row sm:items-center">
+          {/* Executive Top Brand Header */}
+          <div className="flex flex-col gap-4 border-b-4 border-amber-500 bg-[#14100c] p-5 text-white sm:flex-row sm:items-center">
             <img
               src="/danish-logo.jpg"
               alt={settings.shopName}
-              className="h-20 w-20 shrink-0 rounded-xl border border-amber-400/40 object-cover"
+              className="h-20 w-20 shrink-0 rounded-xl border-2 border-amber-400/60 object-cover"
             />
             <div className="min-w-0 flex-1">
-              <h1 className="text-xl font-extrabold tracking-wide text-[#f0cf85] sm:text-2xl">
-                {settings.shopName}
-              </h1>
-              <p className="mt-0.5 text-xs font-bold tracking-wider text-amber-200/90">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-xl font-extrabold tracking-wide text-[#f0cf85] sm:text-2xl">
+                  {settings.shopName}
+                </h1>
+                <span className="rounded bg-[#d4a853] px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider text-stone-950">
+                  RETAIL INVOICE
+                </span>
+              </div>
+              <p className="text-[10px] font-bold tracking-widest text-amber-400">
+                FURNITURE &amp; HOME APPLIANCES SHOWROOM
+              </p>
+              <p className="mt-0.5 text-xs font-bold tracking-wider text-white">
                 PROPRIETOR: {settings.proprietor}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-stone-300">
                 {settings.address}
               </p>
               {(settings.phone || settings.gstin) && (
-                <p className="mt-1 text-xs text-amber-300/90">
+                <p className="mt-1 text-xs font-semibold text-amber-300">
                   {settings.phone ? `Mob/WhatsApp: ${settings.phone}` : ""}
                   {settings.phone && settings.altPhone ? ` / ${settings.altPhone}` : ""}
                   {settings.phone && settings.gstin ? "  |  " : ""}
@@ -151,7 +200,7 @@ export function InvoicePreviewModal({
 
               <div className="sm:text-right">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                  Retail Invoice
+                  Invoice Details
                 </p>
                 <p className="mt-1 text-base font-extrabold text-stone-900">
                   {bill.invoiceNumber}
@@ -290,11 +339,31 @@ export function InvoicePreviewModal({
                 )}
 
                 {upiUri && (
-                  <div className="flex items-center gap-3 rounded-lg border border-stone-200 p-3">
-                    <QRCodeSVG value={upiUri} size={64} />
+                  <div className="flex items-center gap-3 rounded-lg border border-amber-300 bg-amber-50/70 p-3">
+                    <QRCodeSVG value={upiUri} size={72} />
                     <div className="text-xs">
-                      <p className="font-bold text-stone-900">Scan & Pay (UPI)</p>
-                      <p className="text-stone-600">{settings.upiId}</p>
+                      {bill.balanceDue > 0 ? (
+                        <>
+                          <p className="font-extrabold text-red-700">
+                            Pending Bill: {formatINR(bill.balanceDue)}
+                          </p>
+                          <p className="font-semibold text-stone-800">
+                            You can scan &amp; pay here via UPI
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-extrabold text-emerald-700">
+                            SCAN &amp; PAY HERE (UPI)
+                          </p>
+                          <p className="text-stone-700">
+                            PhonePe / GPay / Paytm Accepted
+                          </p>
+                        </>
+                      )}
+                      <p className="mt-0.5 text-[11px] text-stone-600">
+                        UPI ID: {settings.upiId}
+                      </p>
                     </div>
                   </div>
                 )}

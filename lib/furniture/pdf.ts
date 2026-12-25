@@ -1,13 +1,11 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import QRCode from "qrcode";
 import * as XLSX from "xlsx";
 import { formatINR, numberToIndianWords } from "./store";
 import type { Bill, ShopSettings } from "./types";
 
-async function loadImageDataUrl(
-  path: string,
-  mime: "image/jpeg" | "image/png" = "image/jpeg"
-): Promise<string | null> {
+async function loadImageDataUrl(path: string): Promise<string | null> {
   if (typeof window === "undefined") return null;
   try {
     const res = await fetch(path);
@@ -23,7 +21,6 @@ async function loadImageDataUrl(
   } catch {
     return null;
   }
-  void mime;
 }
 
 export async function generateBillPdfDoc(
@@ -34,9 +31,19 @@ export async function generateBillPdfDoc(
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
-  const [logoData, stampData] = await Promise.all([
-    loadImageDataUrl("/danish-logo.jpg", "image/jpeg"),
-    loadImageDataUrl("/danish-stamp.png", "image/png"),
+  const payAmount = bill.balanceDue > 0 ? bill.balanceDue : bill.grandTotal;
+  const upiUri = settings.upiId
+    ? `upi://pay?pa=${encodeURIComponent(settings.upiId)}&pn=${encodeURIComponent(
+        settings.shopName
+      )}&am=${payAmount}&cu=INR`
+    : "";
+
+  const [logoData, stampData, qrDataUrl] = await Promise.all([
+    loadImageDataUrl("/danish-logo.jpg"),
+    loadImageDataUrl("/danish-stamp.png"),
+    upiUri
+      ? QRCode.toDataURL(upiUri, { width: 220, margin: 1 }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   // Double-line luxury border around page
@@ -47,13 +54,26 @@ export async function generateBillPdfDoc(
   doc.setLineWidth(0.45);
   doc.rect(8, 8, pageWidth - 16, pageHeight - 16);
 
-  // Header background band
-  doc.setFillColor(24, 20, 16);
-  doc.rect(8, 8, pageWidth - 16, 40, "F");
+  // Executive Showroom Header Band
+  doc.setFillColor(20, 16, 12);
+  doc.rect(8, 8, pageWidth - 16, 42, "F");
+  doc.setFillColor(196, 152, 70);
+  doc.rect(8, 49, pageWidth - 16, 1.2, "F");
 
   if (logoData) {
-    doc.addImage(logoData, "JPEG", 12, 11.5, 33, 33);
+    doc.setDrawColor(212, 168, 83);
+    doc.setLineWidth(0.6);
+    doc.rect(11.5, 11.5, 34, 34);
+    doc.addImage(logoData, "JPEG", 12, 12, 33, 33);
   }
+
+  // Right-aligned RETAIL INVOICE pill in header
+  doc.setFillColor(212, 168, 83);
+  doc.roundedRect(pageWidth - 46, 12, 34, 7.5, 1.5, 1.5, "F");
+  doc.setTextColor(20, 16, 12);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.text("RETAIL INVOICE", pageWidth - 29, 17, { align: "center" });
 
   const textStartX = logoData ? 49 : 14;
   doc.setTextColor(240, 207, 133);
@@ -61,19 +81,24 @@ export async function generateBillPdfDoc(
   doc.setFontSize(18.5);
   doc.text(settings.shopName.toUpperCase(), textStartX, 19);
 
+  doc.setTextColor(212, 168, 83);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("FURNITURE & HOME APPLIANCES SHOWROOM", textStartX, 23.8);
+
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.text(`PROPRIETOR: ${settings.proprietor.toUpperCase()}`, textStartX, 25.5);
+  doc.setFontSize(9.2);
+  doc.text(`PROPRIETOR: ${settings.proprietor.toUpperCase()}`, textStartX, 29.2);
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.2);
+  doc.setFontSize(8);
   doc.setTextColor(232, 226, 216);
   const addrLines = doc.splitTextToSize(
     settings.address,
     pageWidth - textStartX - 14
   );
-  doc.text(addrLines, textStartX, 30.5);
+  doc.text(addrLines, textStartX, 34);
 
   const contactParts: string[] = [];
   if (settings.phone) contactParts.push(`Mob/WhatsApp: ${settings.phone}`);
@@ -81,42 +106,39 @@ export async function generateBillPdfDoc(
   if (settings.gstin) contactParts.push(`GSTIN: ${settings.gstin}`);
   if (contactParts.length > 0) {
     doc.setTextColor(240, 207, 133);
-    doc.text(contactParts.join("  |  "), textStartX, 43);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.text(contactParts.join("  |  "), textStartX, 45.5);
   }
 
   // Invoice & Customer Box
   doc.setTextColor(20, 20, 20);
   doc.setFillColor(250, 247, 241);
-  doc.rect(11, 52, pageWidth - 22, 28, "F");
+  doc.rect(11, 54, pageWidth - 22, 27, "F");
   doc.setDrawColor(210, 195, 168);
   doc.setLineWidth(0.35);
-  doc.rect(11, 52, pageWidth - 22, 28);
+  doc.rect(11, 54, pageWidth - 22, 27);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   doc.setTextColor(120, 86, 30);
-  doc.text("BILL TO (CUSTOMER DETAILS):", 14, 57.5);
+  doc.text("BILL TO (CUSTOMER DETAILS):", 14, 59.5);
   doc.setTextColor(20, 20, 20);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
-  doc.text(bill.customerName || "Walk-in Customer", 14, 63);
+  doc.text(bill.customerName || "Walk-in Customer", 14, 65);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.8);
-  doc.text(`Mobile: ${bill.customerMobile || "-"}`, 14, 68.5);
+  doc.text(`Mobile: ${bill.customerMobile || "-"}`, 14, 70.2);
   const custAddr = doc.splitTextToSize(
     `Address: ${bill.customerAddress || "-"}`,
     108
   );
-  doc.text(custAddr.slice(0, 2), 14, 74);
+  doc.text(custAddr.slice(0, 2), 14, 75.5);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(10.5);
-  doc.setTextColor(120, 86, 30);
-  doc.text("RETAIL INVOICE", pageWidth - 14, 57.5, { align: "right" });
-  doc.setTextColor(20, 20, 20);
-  doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
-  doc.text(`Bill No: ${bill.invoiceNumber}`, pageWidth - 14, 63, {
+  doc.text(`Bill No: ${bill.invoiceNumber}`, pageWidth - 14, 60, {
     align: "right",
   });
   doc.setFont("helvetica", "normal");
@@ -128,13 +150,19 @@ export async function generateBillPdfDoc(
       year: "numeric",
     })}`,
     pageWidth - 14,
-    68.5,
+    65.5,
     { align: "right" }
   );
   doc.text(
-    `Status: ${bill.paymentStatus} (${bill.paymentMode})`,
+    `Payment: ${bill.paymentStatus} (${bill.paymentMode})`,
     pageWidth - 14,
-    74,
+    71,
+    { align: "right" }
+  );
+  doc.text(
+    `Delivery: ${bill.deliveryStatus === "PENDING" ? "Pending" : "Delivered"}`,
+    pageWidth - 14,
+    76.5,
     { align: "right" }
   );
 
@@ -150,7 +178,7 @@ export async function generateBillPdfDoc(
   ]);
 
   autoTable(doc, {
-    startY: 84,
+    startY: 85,
     margin: { left: 11, right: 11 },
     head: [
       ["S.No", "Saman / Item", "Details / Model", "Qty", "Rate", "Disc.", "Amount"],
@@ -166,7 +194,7 @@ export async function generateBillPdfDoc(
     bodyStyles: {
       fontSize: 8.5,
       textColor: [25, 25, 25],
-      cellPadding: 2.3,
+      cellPadding: 2.2,
     },
     alternateRowStyles: {
       fillColor: [251, 249, 245],
@@ -186,9 +214,9 @@ export async function generateBillPdfDoc(
     (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable
       ?.finalY ?? 145;
 
-  let y = Math.min(finalY + 7, 212);
+  let y = Math.min(finalY + 6, 198);
 
-  // Left: Words + Warranty
+  // Left: Amount in Words + Warranty
   doc.setTextColor(30, 30, 30);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
@@ -200,17 +228,54 @@ export async function generateBillPdfDoc(
   );
   doc.text(wordsLines, 14, y + 4.5);
 
+  let leftY = y + 12;
   if (bill.warrantyNote) {
     doc.setFont("helvetica", "bold");
-    doc.text("Warranty / Guarantee:", 14, y + 15);
+    doc.text("Warranty / Guarantee:", 14, leftY);
     doc.setFont("helvetica", "normal");
     const wLines = doc.splitTextToSize(bill.warrantyNote, 102);
-    doc.text(wLines.slice(0, 2), 14, y + 19.5);
+    doc.text(wLines.slice(0, 2), 14, leftY + 4.5);
+    leftY += 13;
+  }
+
+  // UPI QR Code Box inside PDF
+  if (qrDataUrl) {
+    const qrBoxY = Math.max(leftY + 1, y + 16);
+    doc.setFillColor(250, 247, 241);
+    doc.setDrawColor(196, 152, 70);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(14, qrBoxY, 102, 26, 1.5, 1.5, "FD");
+    doc.addImage(qrDataUrl, "PNG", 16, qrBoxY + 2, 22, 22);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    if (bill.balanceDue > 0) {
+      doc.setTextColor(185, 28, 28);
+      doc.text(
+        `Pending Bill: Rs. ${bill.balanceDue.toLocaleString("en-IN")}`,
+        41,
+        qrBoxY + 6.5
+      );
+      doc.setTextColor(30, 30, 30);
+      doc.setFontSize(7.8);
+      doc.text("You can scan & pay here via UPI", 41, qrBoxY + 12);
+    } else {
+      doc.setTextColor(22, 128, 60);
+      doc.text("SCAN & PAY HERE (UPI)", 41, qrBoxY + 6.5);
+      doc.setTextColor(30, 30, 30);
+      doc.setFontSize(7.8);
+      doc.text("PhonePe / GPay / Paytm Accepted", 41, qrBoxY + 12);
+    }
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(80, 80, 80);
+    doc.text(`UPI ID: ${settings.upiId}`, 41, qrBoxY + 17.5);
   }
 
   // Right: Totals Box
   const boxX = pageWidth - 82;
   const valX = pageWidth - 14;
+  doc.setTextColor(25, 25, 25);
   doc.setFontSize(8.8);
   doc.setFont("helvetica", "normal");
   doc.text("Subtotal:", boxX, y);
@@ -274,11 +339,11 @@ export async function generateBillPdfDoc(
   doc.setTextColor(60, 60, 60);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  doc.text("Terms & Conditions:", 14, 240);
+  doc.text("Terms & Conditions:", 14, 244);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.4);
   const termsLines = doc.splitTextToSize(settings.terms, 108);
-  doc.text(termsLines.slice(0, 4), 14, 244.5);
+  doc.text(termsLines.slice(0, 4), 14, 248.5);
 
   if (stampData) {
     doc.addImage(stampData, "PNG", pageWidth - 52, 232, 32, 32);
@@ -405,8 +470,11 @@ export function buildWhatsAppText(bill: Bill, settings: ShopSettings): string {
     `*GRAND TOTAL: ${formatINR(bill.grandTotal)}*`,
     `Paid: ${formatINR(bill.paidAmount)} (${bill.paymentMode})`,
     bill.balanceDue > 0
-      ? `*Balance Due (Baaki): ${formatINR(bill.balanceDue)}*`
+      ? `*Pending Balance (Baaki): ${formatINR(bill.balanceDue)}*`
       : "*Status: FULL PAID*",
+    settings.upiId && bill.balanceDue > 0
+      ? `Pay Pending Bill via UPI: *${settings.upiId}*`
+      : "",
     bill.warrantyNote ? `\nWarranty: ${bill.warrantyNote}` : "",
     `\nInstagram: @${settings.instagramId || "Danishfurniturehouse"}`,
     `Facebook: ${settings.facebookId || "Danishfurniturehouse"}`,
@@ -428,7 +496,17 @@ export function buildWhatsAppShareUrl(
     : `https://wa.me/?text=${encoded}`;
 }
 
-export async function shareBillPdfToWhatsApp(
+export async function openCustomerWhatsAppWithPdf(
+  bill: Bill,
+  settings: ShopSettings
+): Promise<void> {
+  const { doc, fileName } = await generateBillPdfDoc(bill, settings);
+  doc.save(fileName);
+  const url = buildWhatsAppShareUrl(bill, settings);
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function shareBillPdfNative(
   bill: Bill,
   settings: ShopSettings
 ): Promise<"shared_native" | "downloaded_and_opened"> {
@@ -451,14 +529,12 @@ export async function shareBillPdfToWhatsApp(
       });
       return "shared_native";
     } catch {
-      // Fallback below if user cancelled or share failed
+      // Fallback below
     }
   }
 
-  // Fallback for desktop browsers: download PDF + open WhatsApp chat
   doc.save(fileName);
-  const url = buildWhatsAppShareUrl(bill, settings);
-  window.open(url, "_blank", "noopener,noreferrer");
+  window.open(buildWhatsAppShareUrl(bill, settings), "_blank", "noopener,noreferrer");
   return "downloaded_and_opened";
 }
 
