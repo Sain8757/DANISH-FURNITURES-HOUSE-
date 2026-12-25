@@ -91,20 +91,21 @@ export function InvoicePreviewModal({
 
           <button
             type="button"
-            onClick={handleDirectWhatsApp}
+            onClick={handleNativeSharePdf}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-500"
           >
-            <MessageCircle className="h-4 w-4" />
-            WhatsApp (Number + PDF)
+            <Share2 className="h-4 w-4" />
+            WhatsApp (PDF + Text)
           </button>
 
           <button
             type="button"
-            onClick={handleNativeSharePdf}
+            onClick={handleDirectWhatsApp}
             className="inline-flex items-center gap-1.5 rounded-lg bg-stone-800 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-stone-700"
+            title="Customer ke number par direct chat kholein"
           >
-            <Share2 className="h-4 w-4" />
-            Share PDF
+            <MessageCircle className="h-4 w-4" />
+            Direct Number
           </button>
 
           <button

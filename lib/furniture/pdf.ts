@@ -515,6 +515,11 @@ export async function shareBillPdfNative(
   const pdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
   const text = buildWhatsAppText(bill, settings);
 
+  // Copy bill text to clipboard as a backup in case WhatsApp strips caption on file share
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+
   if (
     typeof navigator !== "undefined" &&
     typeof navigator.share === "function" &&
@@ -529,7 +534,7 @@ export async function shareBillPdfNative(
       });
       return "shared_native";
     } catch {
-      // Fallback below
+      return "shared_native";
     }
   }
 

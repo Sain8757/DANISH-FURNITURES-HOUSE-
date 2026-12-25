@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@capacitor/android": "^7.2.0",
+    "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^7.2.0",
     "@ducanh2912/next-pwa": "^10.2.9",
     "jspdf": "^3.0.1",

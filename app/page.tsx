@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { App as CapacitorApp } from "@capacitor/app";
 import {
   BookOpen,
   Download,
@@ -49,6 +50,19 @@ export default function DanishFurnitureBillingPage() {
   const [editingBill, setEditingBill] = useState<Bill | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
+  const [exitToast, setExitToast] = useState(false);
+
+  const previewBillRef = useRef<Bill | null>(null);
+  const activeTabRef = useRef<TabId>("new");
+  const exitArmedRef = useRef(false);
+
+  useEffect(() => {
+    previewBillRef.current = previewBill;
+  }, [previewBill]);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
 
   useEffect(() => {
     setSettings(loadShopSettings());
@@ -61,7 +75,65 @@ export default function DanishFurnitureBillingPage() {
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
     window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
+
+    // Push initial history state so Android Back button doesn't exit immediately
+    window.history.pushState({ dfhGuard: true }, "");
+
+    const handlePopState = () => {
+      if (previewBillRef.current) {
+        setPreviewBill(null);
+        window.history.pushState({ dfhGuard: true }, "");
+        return;
+      }
+      if (activeTabRef.current !== "new") {
+        setActiveTab("new");
+        window.history.pushState({ dfhGuard: true }, "");
+        return;
+      }
+      if (!exitArmedRef.current) {
+        exitArmedRef.current = true;
+        setExitToast(true);
+        window.history.pushState({ dfhGuard: true }, "");
+        setTimeout(() => {
+          exitArmedRef.current = false;
+          setExitToast(false);
+        }, 2000);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+
+    // Capacitor native Android hardware/gesture Back button handler
+    let capHandle: { remove: () => Promise<void> } | null = null;
+    CapacitorApp.addListener("backButton", () => {
+      if (previewBillRef.current) {
+        setPreviewBill(null);
+        return;
+      }
+      if (activeTabRef.current !== "new") {
+        setActiveTab("new");
+        return;
+      }
+      if (exitArmedRef.current) {
+        CapacitorApp.exitApp();
+      } else {
+        exitArmedRef.current = true;
+        setExitToast(true);
+        setTimeout(() => {
+          exitArmedRef.current = false;
+          setExitToast(false);
+        }, 2000);
+      }
+    })
+      .then((h) => {
+        capHandle = h;
+      })
+      .catch(() => {});
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handler);
+      window.removeEventListener("popstate", handlePopState);
+      capHandle?.remove();
+    };
   }, []);
 
   const handleInstallPwa = async () => {
@@ -364,6 +436,13 @@ export default function DanishFurnitureBillingPage() {
           </button>
         ))}
       </nav>
+
+      {/* Exit Confirmation Toast on Back Press */}
+      {exitToast && (
+        <div className="no-print fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full border border-amber-500/40 bg-[#1a1612] px-4 py-2 text-xs font-bold text-[#f0cf85] shadow-xl md:bottom-6">
+          App band karne ke liye ek baar aur Back dabayein
+        </div>
+      )}
 
       {/* Invoice Preview / Print / PDF / WhatsApp Modal */}
       <InvoicePreviewModal
